@@ -2,7 +2,7 @@ module github.com/7thCode/morpho
 
 go 1.25.0
 
-toolchain go1.27.5
+toolchain go1.26.12
 
 require github.com/wailsapp/wails/v2 v2.13.0
 
