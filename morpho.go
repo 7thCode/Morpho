@@ -174,21 +174,9 @@ func (a *Analyzer) Analyze(text string) ([]Morpheme, error) {
 		return nil, nil
 	}
 
-	model := a.dictionary.Model
-	trained := model != nil && len(model.POSTags) > 0
-
 	var morphemes []Morpheme
 	for _, sentence := range sentences {
-		var poses []string
-		if trained {
-			for _, r := range viterbi.Decode(sentence, model) {
-				poses = append(poses, r.POS)
-			}
-		} else {
-			for _, tok := range sentence {
-				poses = append(poses, hmm.LabelOf(tok))
-			}
-		}
+		poses := a.tagSentence(sentence)
 		for i, tok := range sentence {
 			m := Morpheme{Surface: tok.Surface, POS: poses[i]}
 			if tok.Tag != "" {
@@ -200,6 +188,22 @@ func (a *Analyzer) Analyze(text string) ([]Morpheme, error) {
 		}
 	}
 	return morphemes, nil
+}
+
+// tagSentence returns one POS per token: the HMM's best path when a model is
+// trained, otherwise the heuristic label. Callers must hold a.mu.
+func (a *Analyzer) tagSentence(sentence []tokenizer.Token) []string {
+	poses := make([]string, len(sentence))
+	if a.isTrained() {
+		for i, r := range viterbi.Decode(sentence, a.dictionary.Model) {
+			poses[i] = r.POS
+		}
+		return poses
+	}
+	for i, tok := range sentence {
+		poses[i] = hmm.LabelOf(tok)
+	}
+	return poses
 }
 
 // Save persists the current dictionary (and model) to the given path.
@@ -220,7 +224,14 @@ func (a *Analyzer) WordCount() int {
 func (a *Analyzer) IsTrained() bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	return a.dictionary.Model != nil && len(a.dictionary.Model.POSTags) > 0
+	return a.isTrained()
+}
+
+// isTrained reports whether the dictionary holds a usable HMM model. Callers
+// must hold a.mu.
+func (a *Analyzer) isTrained() bool {
+	m := a.dictionary.Model
+	return m != nil && len(m.POSTags) > 0
 }
 
 // POSTags returns the list of POS tags used in the HMM model.
